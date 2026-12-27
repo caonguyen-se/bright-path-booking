@@ -2,6 +2,8 @@
 
 Book, move and cancel tutoring lessons on one screen that shows today. A booking that would put a student, tutor or room in two places at once is refused, and the lesson in the way is highlighted.
 
+**Try it live:** https://brightpath-class-booking.vercel.app (the API on its own: https://brightpath-class-booking-api.vercel.app/docs). Both are on Vercel. There is no login, and anything you book there is saved, so the data may differ from a fresh seed.
+
 ![The schedule for today](docs/today.png)
 
 The reasoning is in [DECISIONS.md](DECISIONS.md). `README.txt` came with the export and describes the two CSV files.
