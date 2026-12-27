@@ -1,5 +1,7 @@
 # Decisions
 
+**In short:** I am building clash-proof booking: book, move and cancel a lesson, with double bookings refused. Tutors hearing about changes too late is the next problem, and this does not fix it.
+
 ## 1. Reading the situation
 
 Two problems sit behind the complaints: **the schedule can be wrong**, and **people hear about changes too late**.
@@ -47,3 +49,30 @@ L009 and L010 share a tutor, room and time, but are a legitimate exam pair. All 
 - Cancelled bookings do not count towards the limit of 6. No-shows do.
 - Lessons can run back to back, with no gap.
 - The tool is used only at the front desk, so there is no login.
+
+## 2. Choosing what to build
+
+1. **Clash-proof booking:** book, move and cancel, with double bookings refused. **(chosen)**
+2. **Today view:** the whole day on one screen.
+3. **Tutor notices:** one current schedule per tutor, with late changes marked.
+4. **Opened-slot alerts:** tell the tutor's next family when a slot is freed.
+5. **Charges and pay:** late cancellations, no-shows and half-price pairs.
+6. **Tutor availability:** who can teach what, and when, so a sick tutor can be covered.
+
+### Why this one
+
+- **Bright Path made it the test of the whole tool:** "if the system allows it, the system is broken."
+- **It is still happening.** Eight days of data hold one double-booked student and one double-booked tutor.
+- **The others depend on it.** A today view or a tutor notice built on a wrong schedule only spreads the mistake faster.
+- **Mai leaves in eight weeks.** The rules she keeps in her head have to be in the system before then.
+- **It fits in 2.5 hours.** It needs no messaging service or polished screen, and it can be proved: try to double book, and see it refused.
+
+The strongest rival is tutor notices. Mai calls cancellations "the worst part", and they probably hurt more often than clashes do. I still put it second, because a notice is only as good as the schedule behind it.
+
+### What this leaves broken
+
+- Tutors still get their day over WhatsApp, and can still drive in for a cancelled lesson. This is the biggest cost of the choice.
+- Families and tutors still cannot cancel for themselves. They have to reach Mai, so a message sent at night still waits until she enters it in the morning.
+- Mai can no longer go over 6 bookings for a tutor in a day, even when she is desperate. Bright Path will surely need an exception at some point, and the tool has no way to allow one yet.
+- The booking screen opens on today and shows every room without scrolling, but it is Mai's working screen. A view made for Bright Path, such as who is free or what needs attention, is not built.
+- Mai still has to offer freed slots to families from memory, and work out charges by hand.
