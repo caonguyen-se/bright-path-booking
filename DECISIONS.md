@@ -214,3 +214,32 @@ One page: today, one column per room, sized to fit a laptop without scrolling. M
 
 - **What we would rewrite:** the screen, in `web/`. **What we would keep:** the API, the rules, the database and their tests, because a phone app would call the same endpoints.
 - **How we would roll it out:** tutors first. There are 12, so Bright Path can require the app. Families can choose the app or stay on WhatsApp.
+
+## 4. Reflection
+
+### What I would build next, with another week
+
+- **Tutor notices**, the feature I placed second: one current schedule per tutor, and a notice for every change after the cut-off. The late mark is already worked out for each booking, so this builds on what is here.
+- **Recording a no-show**, and a way to go over the limit of 6 with a recorded reason, if Bright Path wants one.
+- **Logins and a record of who changed what**, before Mai goes on leave and someone else takes the desk.
+
+### What I know is weak
+
+- **A no-show cannot be recorded**, because nothing can change after a lesson starts.
+- **Two values are kept right by the code, not the database:** a lesson's `active`, and the `imported_exception` mark, which sits on both the lesson and the booking. Only the copied `during` is guarded by a foreign key.
+- **Every change locks the whole `lesson` table.** That is right for one front desk and wrong for many users.
+- **The screen has no tests**, and it repeats three rules that also live on the server. Changing the limit of 6 means changing it in two places.
+- **Student names are matched exactly**, so the same student can still be entered twice with a different spelling.
+- **There is no login.** That is acceptable at one desk, and not for anything reachable from the internet.
+- **Counting a shared lesson as two bookings towards the limit of 6 is my guess.** It is the first thing I would ask Bright Path.
+- **The four imported exceptions are listed by hand.** A test checks the list against the real rules, but the list and the rules are still two things.
+
+### Where the AI assistant helped
+
+- **Checking this document against the code before submitting.** It found claims that were no longer true, for example that the screen holds no rules, and that the cut-off rule sat in the HTTP layer while I had written that all rules were in `scheduling.py`. I fixed both.
+
+### A suggestion I threw away
+
+**A family phone number on each student**, so that two students with the same name could be told apart. An earlier version had it: a second student with a taken name needed a phone number.
+
+I removed it. The export has no phone numbers, so every imported student had none, and the rule guarded a case that the data does not contain. It also added a form field and a rule that was harder to explain than "names are unique". When two students do share a name, Mai adds an initial. The right fix for that case is a family record, which belongs with charges, not with booking.
