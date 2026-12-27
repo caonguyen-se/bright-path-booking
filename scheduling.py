@@ -1,7 +1,8 @@
-"""Book, move and cancel. Every function here runs inside the caller's
-transaction, so a refusal part way through leaves the schedule untouched."""
+"""Book, move and cancel, and read the schedule back. Every function here runs
+inside the caller's transaction, so a refusal part way through leaves the
+schedule untouched."""
 
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 
 import psycopg
 from psycopg.types.range import TimestampRange
@@ -10,6 +11,8 @@ from psycopg.types.range import TimestampRange
 NOW = datetime(2026, 3, 6, 8, 0)
 
 MAX_BOOKINGS_PER_TUTOR_PER_DAY = 6
+# Tomorrow is final at this time today. From then on its tutors count as told.
+CUTOFF = time(16, 0)
 SEATS = (1, 2)  # in every lesson; seat_exists in schema.sql says the same
 
 
@@ -45,7 +48,7 @@ def book(conn, student_id, tutor_id, room_id, starts_at, minutes, new_student=No
     refuse_if_started(starts_at)
     if new_student:
         student_id = add_student(conn, new_student)
-    return place(conn, student_id, tutor_id, room_id, slot(starts_at, minutes), booked_at=NOW)
+    return read_booking(conn, place(conn, student_id, tutor_id, room_id, slot(starts_at, minutes), booked_at=NOW))
 
 
 def add_to_lesson(conn, lesson_id, student_id=None, new_student=None):
@@ -54,17 +57,19 @@ def add_to_lesson(conn, lesson_id, student_id=None, new_student=None):
     lesson = find_lesson(conn, lesson_id)
     if new_student:
         student_id = add_student(conn, new_student)
-    return place(conn, student_id, *lesson, lesson_id=lesson_id, booked_at=NOW)
+    return read_booking(conn, place(conn, student_id, *lesson, lesson_id=lesson_id, booked_at=NOW))
 
 
 def cancel(conn, booking_id, by, reason):
     lock_schedule(conn)
     close(conn, booking_id, "cancelled", by, reason)
+    return read_booking(conn, booking_id)
 
 
 def move(conn, booking_id, by, reason, tutor_id=None, room_id=None,
          starts_at=None, minutes=None, lesson_id=None):
-    """Close one student's booking and open a new one that points back to it. Give
+    """Close one student's booking and open a new one that points back to it.
+    Returns the new one. Give
     lesson_id to join a lesson that is already booked. Otherwise the student gets a
     new lesson, and anything left as None stays as it was."""
     lock_schedule(conn)
@@ -72,8 +77,8 @@ def move(conn, booking_id, by, reason, tutor_id=None, room_id=None,
     if lesson_id == old["lesson_id"]:
         raise Refused("The student is already in that lesson.")
     if lesson_id:
-        return place(conn, old["student_id"], *find_lesson(conn, lesson_id), lesson_id=lesson_id,
-                     booked_at=NOW, moved_from=booking_id)
+        return read_booking(conn, place(conn, old["student_id"], *find_lesson(conn, lesson_id),
+                                        lesson_id=lesson_id, booked_at=NOW, moved_from=booking_id))
 
     was = (old["tutor_id"], old["room_id"], old["during"])
     old_start, old_end = old["during"].lower, old["during"].upper
@@ -83,7 +88,51 @@ def move(conn, booking_id, by, reason, tutor_id=None, room_id=None,
     to = (tutor_id or was[0], room_id or was[1], during)
     if to == was:
         raise Refused("The booking is already there. Nothing to move.")
-    return place(conn, old["student_id"], *to, booked_at=NOW, moved_from=booking_id)
+    return read_booking(conn, place(conn, old["student_id"], *to, booked_at=NOW, moved_from=booking_id))
+
+
+# --- reading the schedule ------------------------------------------------
+
+def read_day(conn, day):
+    """One day in time order, including bookings that were cancelled or moved away."""
+    return read(conn, "lower(b.during)::date = %(value)s", day)
+
+
+def read_booking(conn, booking_id):
+    return read(conn, "b.id = %(value)s", booking_id)[0]
+
+
+def read_choices(conn):
+    """What the booking form can offer, and which moment counts as now."""
+    tutors = conn.execute("SELECT id, name, subject FROM tutor ORDER BY id").fetchall()
+    rooms = conn.execute("SELECT id FROM room ORDER BY id").fetchall()
+    students = conn.execute("SELECT id, name FROM student ORDER BY name").fetchall()
+    return {"now": NOW, "tutors": tutors, "rooms": [room["id"] for room in rooms], "students": students}
+
+
+def read(conn, where, value):
+    """Bookings as the API returns them. `where` is one of the fixed strings above,
+    never user input.
+
+    changed_after_cutoff is the cut-off rule: true when the booking was made or
+    closed after CUTOFF on the day before the lesson, which is when the tutor
+    counts as told. It is worked out here from the recorded times, not stored."""
+    return conn.execute(
+        f"""SELECT b.id, b.lesson_id, lower(b.during) AS starts_at, upper(b.during) AS ends_at,
+                   b.student_id, s.name AS student, l.tutor_id, t.name AS tutor, l.room_id,
+                   b.status, b.booked_at, b.closed_at, b.closed_by, b.close_reason,
+                   b.moved_from, later.id AS moved_to,
+                   coalesce(greatest(b.booked_at, b.closed_at)
+                            >= lower(b.during)::date - 1 + %(cutoff)s::time, false) AS changed_after_cutoff,
+                   b.export_ref, b.imported_exception
+            FROM booking b
+            JOIN lesson l ON l.id = b.lesson_id
+            JOIN tutor t ON t.id = l.tutor_id
+            JOIN student s ON s.id = b.student_id
+            LEFT JOIN booking later ON later.moved_from = b.id
+            WHERE {where}
+            ORDER BY lower(b.during), l.room_id, b.id""",
+        {"cutoff": CUTOFF, "value": value}).fetchall()
 
 
 # --- the rules -----------------------------------------------------------

@@ -1,4 +1,5 @@
-"""The HTTP layer: checks the shape of a request and hands it to scheduling.py."""
+"""The HTTP layer: checks the shape of a request, hands it to scheduling.py, and
+turns a refusal into a status code. It holds no rules and no SQL."""
 
 from datetime import date
 from typing import Annotated, Literal
@@ -67,67 +68,38 @@ def refused(request, refusal):
 def book(new: NewBooking):
     """Starts a new lesson. Never joins one: a taken tutor or room is refused."""
     with connect() as conn:
-        booking_id = scheduling.book(conn, **new.model_dump())
-        return show(conn, "b.id = %s", booking_id)[0]
+        return scheduling.book(conn, **new.model_dump())
 
 
 @app.post("/lessons/{lesson_id}/students", status_code=201)
 def add_student(lesson_id: int, student: OneStudent):
     """Puts one more student in a lesson that is already booked."""
     with connect() as conn:
-        booking_id = scheduling.add_to_lesson(conn, lesson_id, **student.model_dump())
-        return show(conn, "b.id = %s", booking_id)[0]
+        return scheduling.add_to_lesson(conn, lesson_id, **student.model_dump())
 
 
 @app.post("/bookings/{booking_id}/move", status_code=201)
 def move(booking_id: int, change: Move):
     """Returns the new booking. The old one stays, marked moved."""
     with connect() as conn:
-        new_id = scheduling.move(conn, booking_id, **change.model_dump())
-        return show(conn, "b.id = %s", new_id)[0]
+        return scheduling.move(conn, booking_id, **change.model_dump())
 
 
 @app.post("/bookings/{booking_id}/cancel")
 def cancel(booking_id: int, cancellation: Cancellation):
     with connect() as conn:
-        scheduling.cancel(conn, booking_id, **cancellation.model_dump())
-        return show(conn, "b.id = %s", booking_id)[0]
+        return scheduling.cancel(conn, booking_id, **cancellation.model_dump())
 
 
 @app.get("/bookings")
 def bookings_on(date: date):
     """One day in time order, including bookings that were cancelled or moved away."""
     with connect() as conn:
-        return show(conn, "lower(b.during)::date = %s", date)
+        return scheduling.read_day(conn, date)
 
 
 @app.get("/choices")
 def choices():
     """What the booking form can offer, and which day counts as today."""
     with connect() as conn:
-        tutors = conn.execute("SELECT id, name, subject FROM tutor ORDER BY id").fetchall()
-        rooms = conn.execute("SELECT id FROM room ORDER BY id").fetchall()
-        students = conn.execute("SELECT id, name FROM student ORDER BY name").fetchall()
-    return {"now": scheduling.NOW, "tutors": tutors,
-            "rooms": [room["id"] for room in rooms], "students": students}
-
-
-def show(conn, where, value):
-    # `where` is always one of the fixed strings above, never user input.
-    # changed_after_cutoff: made or closed after 16:00 the day before, which is
-    # when the tutor counts as told. Worked out here, not stored.
-    return conn.execute(
-        f"""SELECT b.id, b.lesson_id, lower(b.during) AS starts_at, upper(b.during) AS ends_at,
-                   b.student_id, s.name AS student, l.tutor_id, t.name AS tutor, l.room_id,
-                   b.status, b.booked_at, b.closed_at, b.closed_by, b.close_reason,
-                   b.moved_from, later.id AS moved_to,
-                   coalesce(greatest(b.booked_at, b.closed_at)
-                            >= lower(b.during)::date - 1 + time '16:00', false) AS changed_after_cutoff,
-                   b.export_ref, b.imported_exception
-            FROM booking b
-            JOIN lesson l ON l.id = b.lesson_id
-            JOIN tutor t ON t.id = l.tutor_id
-            JOIN student s ON s.id = b.student_id
-            LEFT JOIN booking later ON later.moved_from = b.id
-            WHERE {where}
-            ORDER BY lower(b.during), l.room_id, b.id""", [value]).fetchall()
+        return scheduling.read_choices(conn)
