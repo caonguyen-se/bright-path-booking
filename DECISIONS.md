@@ -25,7 +25,7 @@ Two problems sit behind the complaints: **the schedule can be wrong**, and **peo
 
 | In the brief or the data | The reading I chose |
 |---|---|
-| A room holds one lesson at a time and lessons are one-to-one, but Mai pairs students on purpose. | Any lesson can hold two students. The second has to be added to that lesson by name, so an accidental double booking is still refused. |
+| A room holds one lesson at a time and lessons are one-to-one, but Mai pairs students on purpose. | Any lesson can hold two students. The second has to be added to that lesson on purpose, so an accidental double booking is still refused. |
 | Bright Path wants the limit of 6 enforced, but Mai breaks it when desperate. | The stated rule wins over the habit. A seventh booking is refused. |
 | Tomorrow is "final" at 16:00 today, but Mai messages tutors after 07:00 on the day itself. | 16:00 is the moment the schedule counts as told to the tutor. Later changes are allowed, but stay visible as changes. |
 | Families may cancel free until 4 hours before, long after that cut-off. L005 was cancelled 5 h 45 min before, on the day itself, which is still free. | Both rules stand. Closing the gap takes faster notices, not a stricter booking rule. |
@@ -51,11 +51,12 @@ L009 and L010 share a tutor, room and time, but are a legitimate exam pair. All 
 - Cancelled bookings do not count towards the limit of 6. No-shows do.
 - Lessons can run back to back, with no gap.
 - The tool is used only at the front desk, so there is no login.
+- Rows dated after "today" (L028 to L034) are treated as upcoming bookings, although the export was taken on 10 March and says they ran.
 
 ## 2. Choosing what to build
 
 1. **Clash-proof booking:** book, move and cancel, with double bookings refused. **(chosen)**
-2. **Today view:** the whole day on one screen.
+2. **Owner's overview:** today at a glance for Bright Path: who is free, and what needs attention.
 3. **Tutor notices:** one current schedule per tutor, with late changes marked.
 4. **Opened-slot alerts:** tell the tutor's next family when a slot is freed.
 5. **Charges and pay:** late cancellations, no-shows and half-price pairs.
@@ -67,14 +68,17 @@ L009 and L010 share a tutor, room and time, but are a legitimate exam pair. All 
 - **It is still happening.** Eight days of data hold one double-booked student and one double-booked tutor.
 - **The others depend on it.** A today view or a tutor notice built on a wrong schedule only spreads the mistake faster.
 - **Mai leaves in eight weeks.** The rules she keeps in her head have to be in the system before then.
-- **It fits in 2.5 hours.** It needs no messaging service or polished screen, and it can be proved: try to double book, and see it refused.
+- **It fits in 2.5 hours.** It needs no messaging service, logins or phone app, and it can be proved: try to double book, and see it refused.
 
 The strongest rival is tutor notices. Mai calls cancellations "the worst part", and they probably hurt more often than clashes do. I still put it second, because a notice is only as good as the schedule behind it.
+
+**One overlap with the list.** Booking needs something to click on, so the chosen feature comes with a day grid. It opens on today and fits a laptop without scrolling, which covers much of Bright Path's "open the laptop and see today". I did not build the overview as a feature of its own.
 
 ### What this leaves broken
 
 - Tutors still get their day over WhatsApp, and can still drive in for a cancelled lesson. This is the biggest cost of the choice.
 - Families and tutors still cannot cancel for themselves. They have to reach Mai, so a message sent at night still waits until she enters it in the morning.
+- A no-show cannot be recorded. The tool refuses any change to a lesson that has started, and a no-show is only known after the start. The export's one no-show (L015) is loaded and keeps its slot. A cancellation phoned in after the start cannot be entered either.
 - Mai can no longer go over 6 bookings for a tutor in a day, even when she is desperate. Bright Path will surely need an exception at some point, and the tool has no way to allow one yet.
 - The booking screen opens on today and shows every room without scrolling, but it is Mai's working screen. A view made for Bright Path, such as who is free or what needs attention, is not built.
 - Mai still has to offer freed slots to families from memory, and work out charges by hand.
@@ -145,9 +149,9 @@ erDiagram
 **Why it is shaped this way**
 
 - **Lesson and booking are separate** so that a room can hold one lesson at a time and still take two students. In a single table, the second student would look like a double booking.
-- **A student has an id, not just a name**, so a spelling can be corrected without touching their bookings. Names are still unique, so one student cannot be added twice by accident and slip past the clash check. If two students share a name, Mai makes the second one different, for example with an initial.
+- **A student has an id, not just a name**, so a spelling can be corrected without touching their bookings. Names are still unique, so the same name cannot be added twice by accident and slip past the clash check. The match is exact, so a different spelling or capital letter still gets through. If two students share a name, Mai makes the second one different, for example with an initial.
 - **`during` is one time range, not a start and a length**, because Postgres can then refuse two overlapping ranges for the same tutor, room or student.
-- **`booking` copies the lesson's time**, because a constraint can only see its own table. A foreign key on both columns (`lesson_id`, `during`) makes it impossible for the copy to differ.
+- **`booking` copies the lesson's time** so that the database itself can refuse a student in two places at once, the rule Bright Path cares most about. A constraint can only see its own table, so the alternative was to check this in code alone. A foreign key on both columns (`lesson_id`, `during`) makes it impossible for the copy to differ.
 - **A lesson is not marked as a pair.** It is one if two students are in it. Mai can add the second student later, without having planned for it when she booked the first.
 - **A cancellation frees the student's seat.** The room and tutor are freed when nobody is left in the lesson.
 
@@ -171,6 +175,9 @@ The full definition is in `schema.sql`.
 | A second student joins only when added to that lesson | Code | Booking the same tutor, room and time is refused. Otherwise an accidental double booking would pass as a shared lesson. |
 | Nobody joins an imported exception | Code | That lesson already breaks a rule, and the new student would break it too. |
 | No two students with the same name | Database | A unique rule on the name. |
+| A no-show keeps its slot, a cancellation frees it | Database for the student, code for the room and tutor | A booking's `active` is worked out from its status by the database. The lesson's `active` is set by the code when the last student leaves. |
+| A change after the 16:00 cut-off is marked | Code | It compares the recorded times whenever a booking is read. It marks a change, it never refuses one. |
+| A late cancellation is charged in full | Not enforced | Charges are outside this feature. Who cancelled and when is recorded, so the charge can be worked out later. |
 
 Changes run one at a time, under a lock on the `lesson` table. Without it, two requests could both take a tutor's sixth place. One front desk will not notice the wait.
 
@@ -182,20 +189,20 @@ Changes run one at a time, under a lock on the `lesson` table. Without it, two r
 |---|---|
 | `POST /bookings` | Book a student into a new lesson |
 | `POST /lessons/{id}/students` | Add a second student to a lesson |
-| `POST /bookings/{id}/move` | Change the time, tutor or room, or join another lesson. Returns the new booking |
+| `POST /bookings/{id}/move` | Change the time, length, tutor or room, or join another lesson, with who and why. Returns the new booking |
 | `POST /bookings/{id}/cancel` | Cancel, with who and why |
 | `GET /bookings?date=` | One day, including what was cancelled or moved away |
 | `GET /choices` | The tutors, rooms and students the booking form offers, and which day is today |
 
-A clash or a full tutor returns `409`, a time the centre does not teach `422`, and an unknown name `404`.
+A clash or a full tutor returns `409`, a time the centre does not teach `422`, and an unknown tutor, room, student, lesson or booking `404`.
 
 **Rejected:** `PATCH /bookings/{id}`. A general edit would overwrite what the tutor was told, which is how the spreadsheet loses history.
 
-**Stack:** Python with FastAPI, and Postgres, because Postgres can refuse overlapping time ranges itself. The screen is Next.js.
+**Stack:** Python with FastAPI, and Postgres, because Postgres can refuse overlapping time ranges itself. The screen is Next.js. `main.py` only checks the shape of a request. The rules and every query are in `scheduling.py`.
 
 ### The screen, and why Next.js rather than Expo
 
-One page: today, one column per room, sized to fit a laptop without scrolling. Mai books by clicking an empty slot, and moves or cancels by clicking a lesson. A refusal is shown in words and the lesson in the way is highlighted. The page holds no booking rules, so the server stays the only place that decides.
+One page: today, one column per room, sized to fit a laptop without scrolling. Mai books by clicking an empty slot, and moves or cancels by clicking a lesson. A refusal is shown in words and the lesson in the way is highlighted. The page decides nothing: every change goes to the server, which is the only place that can refuse. The page repeats three rules, only to draw the screen and to avoid offering what the server would refuse: closed on Monday, the hours 09:00 to 21:30, and the limit of 6 behind each tutor's bar.
 
 **The trade-off: we chose Next.js for now because of the time limit. In the long term this should be cross-platform**, with one Expo (React Native) codebase for web, iPhone and Android.
 
