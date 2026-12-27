@@ -1,0 +1,49 @@
+# Decisions
+
+## 1. Reading the situation
+
+Two problems sit behind the complaints: **the schedule can be wrong**, and **people hear about changes too late**.
+
+### Questions for Bright Path, most important first
+
+| Question | How the answer changes the build |
+|---|---|
+| Mai puts two students with one tutor in exam season, at half price. Is that Bright Path's policy, or her own workaround? | If it is only a workaround and should stop, every lesson goes back to one student. I assumed it is policy, and that two is the most a lesson can hold. |
+| What exactly is a booking? Is it one slot, in one room, with one tutor and one student? | Decides what the tool stores and how the limit of 6 is counted. I assumed a booking is one student's place in a lesson, so two students sharing a lesson are two bookings, and count as two. |
+| When Mai is desperate, may anyone go over 6? | If yes, I add an override with a recorded reason. I assumed no. |
+| Is a Monday lesson ever allowed? One ran on 9 March. | If yes, closing days become a calendar Bright Path can edit, not a fixed rule. I assumed no. |
+| What exactly are "mid-morning" and "mid-evening"? | Sets the earliest start and latest finish the tool accepts. I assumed 09:00 to 21:30, taken from the export. |
+| Who runs the schedule while Mai is on leave? | If several people do, the tool needs logins and a record of who changed what. I assumed one person at the desk at a time. |
+| If the tutor or the centre cancels late, does the family still pay? | Decides whether charging depends on who cancelled. I record who cancelled either way. |
+| Is there a reason it has to be WhatsApp? Could tutors install a mobile app and get notifications there? | Shapes tutor notices, the next feature, not this one. If an app is fine, each tutor sees one current schedule and is notified of changes. If not, the tool has to send its updates through WhatsApp. |
+
+### What does not hold together
+
+| In the brief or the data | The reading I chose |
+|---|---|
+| A room holds one lesson at a time and lessons are one-to-one, but Mai pairs students on purpose. | Any lesson can hold two students. The second has to be added to that lesson by name, so an accidental double booking is still refused. |
+| Bright Path wants the limit of 6 enforced, but Mai breaks it when desperate. | The stated rule wins over the habit. A seventh booking is refused. |
+| Tomorrow is "final" at 16:00 today, but Mai messages tutors after 07:00 on the day itself. | 16:00 is the moment the schedule counts as told to the tutor. Later changes are allowed, but stay visible as changes. |
+| Families may cancel free until 4 hours before, long after that cut-off. L005 was cancelled 5 h 45 min before, on the day itself, which is still free. | Both rules stand. Closing the gap takes faster notices, not a stricter booking rule. |
+| The late-cancellation rule covers families only, but L017 was cancelled 80 minutes before because the tutor was sick. | Record who cancelled. Do not guess the charge. |
+| The export is "what the centre actually ran", but L007 and L008 have one student in two rooms at once. | `booked` means it was on the sheet, not that the student attended. |
+| Lessons start "mid-morning", but 10 of the 34 rows start at 09:00. | Opening hours are 09:00 to 21:30, the earliest start and latest finish in the export. |
+
+### Where the export breaks the rules
+
+| Rows | Finding |
+|---|---|
+| L007, L008 | Le Minh Chau is with two tutors at 09:00 on 4 March. This is the case Bright Path said can never happen again. |
+| L033, L034 | Tutor T1 is in two rooms at 09:00 on 10 March. |
+| L018, L021, L022, L024–L027 | Tutor T1 has 7 bookings on 6 March. The limit is 6. |
+| L032 | A lesson on Monday 9 March, when the centre is closed. Its note says it was moved from Sunday, but the original slot is not recorded. |
+
+L009 and L010 share a tutor, room and time, but are a legitimate exam pair. All 34 rows are loaded as they are, and the rule-breaking ones are marked as imported exceptions.
+
+### Assumptions I had to invent
+
+- In the export, the same name means the same student, because it has no student or family ID. In the tool, every student has their own id.
+- The rooms are R1 to R6. The export uses only R1 to R3, and lists 3 of the 12 tutors.
+- Cancelled bookings do not count towards the limit of 6. No-shows do.
+- Lessons can run back to back, with no gap.
+- The tool is used only at the front desk, so there is no login.
