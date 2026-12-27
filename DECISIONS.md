@@ -46,7 +46,7 @@ L009 and L010 share a tutor, room and time, but are a legitimate exam pair. All 
 
 ### Assumptions I had to invent
 
-- In the export, the same name means the same student, because it has no student or family ID. In the tool, every student has their own id.
+- In the export, the same name means the same student, because it has no student or family ID. In the tool, every student has their own id and a unique name.
 - The rooms are R1 to R6. The export uses only R1 to R3, and lists 3 of the 12 tutors.
 - Cancelled bookings do not count towards the limit of 6. No-shows do.
 - Lessons can run back to back, with no gap.
@@ -104,8 +104,7 @@ erDiagram
     }
     student {
         int id PK
-        text name
-        text family_phone "tells apart two students with one name"
+        text name "unique"
     }
     lesson {
         int id PK
@@ -146,7 +145,7 @@ erDiagram
 **Why it is shaped this way**
 
 - **Lesson and booking are separate** so that a room can hold one lesson at a time and still take two students. In a single table, the second student would look like a double booking.
-- **A student has an id, not just a name**, because two students can share a name and a spelling can be corrected. A second student with the same name needs a family phone number, so the same name cannot be added twice by accident.
+- **A student has an id, not just a name**, so a spelling can be corrected without touching their bookings. Names are still unique, so one student cannot be added twice by accident and slip past the clash check. If two students share a name, Mai makes the second one different, for example with an initial.
 - **`during` is one time range, not a start and a length**, because Postgres can then refuse two overlapping ranges for the same tutor, room or student.
 - **`booking` copies the lesson's time**, because a constraint can only see its own table. A foreign key on both columns (`lesson_id`, `during`) makes it impossible for the copy to differ.
 - **A lesson is not marked as a pair.** It is one if two students are in it. Mai can add the second student later, without having planned for it when she booked the first.
@@ -171,7 +170,7 @@ The full definition is in `schema.sql`.
 | No changing a lesson that has started | Code | It depends on "now". |
 | A second student joins only when added to that lesson | Code | Booking the same tutor, room and time is refused. Otherwise an accidental double booking would pass as a shared lesson. |
 | Nobody joins an imported exception | Code | That lesson already breaks a rule, and the new student would break it too. |
-| Two students with the same name need a phone number to tell them apart | Database | A unique rule on name and phone. |
+| No two students with the same name | Database | A unique rule on the name. |
 
 Changes run one at a time, under a lock on the `lesson` table. Without it, two requests could both take a tutor's sixth place. One front desk will not notice the wait.
 

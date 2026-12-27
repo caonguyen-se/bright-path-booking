@@ -32,19 +32,19 @@ DATABASE_REFUSALS = {
     "known_tutor": ("No such tutor.", 404),
     "known_room": ("No such room.", 404),
     "known_student": ("No such student.", 404),
-    "same_name_needs_a_phone": (
-        "A student with that name already exists. Pick them from the list, or add a "
-        "different family phone number if this is someone else.", 409),
+    "one_student_per_name": (
+        "A student with that name already exists. Pick them from the list. If this is "
+        "someone else, make the name different, for example by adding an initial.", 409),
 }
 
 
 def book(conn, student_id, tutor_id, room_id, starts_at, minutes, new_student=None):
     """Start a new lesson with one student in it. Give either the id of a known
-    student, or new_student with a name and phone."""
+    student, or new_student with the name of a new one."""
     lock_schedule(conn)
     refuse_if_started(starts_at)
     if new_student:
-        student_id = add_student(conn, **new_student)
+        student_id = add_student(conn, new_student)
     return place(conn, student_id, tutor_id, room_id, slot(starts_at, minutes), booked_at=NOW)
 
 
@@ -53,7 +53,7 @@ def add_to_lesson(conn, lesson_id, student_id=None, new_student=None):
     lock_schedule(conn)
     lesson = find_lesson(conn, lesson_id)
     if new_student:
-        student_id = add_student(conn, **new_student)
+        student_id = add_student(conn, new_student)
     return place(conn, student_id, *lesson, lesson_id=lesson_id, booked_at=NOW)
 
 
@@ -177,9 +177,8 @@ def lock_schedule(conn):
     conn.execute("LOCK TABLE lesson IN SHARE ROW EXCLUSIVE MODE")
 
 
-def add_student(conn, name, family_phone=None):
-    return write(conn, "INSERT INTO student (name, family_phone) VALUES (%s, %s) RETURNING id",
-                 [name, family_phone]).fetchone()["id"]
+def add_student(conn, name):
+    return write(conn, "INSERT INTO student (name) VALUES (%s) RETURNING id", [name]).fetchone()["id"]
 
 
 def insert(conn, student_id, tutor_id, room_id, during, lesson_id=None, seat=SEATS[0], *,

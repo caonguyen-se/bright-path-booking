@@ -162,17 +162,17 @@ def test_two_requests_at_once_cannot_both_take_the_last_place():
     ({"tutor_id": "T9"}, 404),
     ({"room_id": "R9"}, 404),
     ({"student_id": 999}, 404),
-    ({"student_id": 1, "new_student": {"name": "Ho Minh Tam"}}, 422),  # which one?
+    ({"student_id": 1, "new_student": "Ho Minh Tam"}, 422),  # which one?
 ])
 def test_bad_requests_are_refused(change, status):
     assert book(**change).status_code == status
 
 
-def test_same_name_needs_a_phone_to_tell_students_apart():
-    assert book(new_student={"name": "Vu Ha My"}).status_code == 409
-    assert book(new_student={"name": "Vu Ha My", "family_phone": "0901112233"}).status_code == 201
-    # A different person, so the first Vu Ha My is free to have a lesson at the same time.
-    assert book(tutor_id="T3", room_id="R5").status_code == 201
+def test_a_name_already_taken_is_refused():
+    response = book(new_student="Vu Ha My")
+    assert response.status_code == 409
+    assert "make the name different" in response.json()["message"]
+    assert book(new_student="Vu Ha My B.").status_code == 201
 
 
 # --- two students in one lesson ---
@@ -194,7 +194,7 @@ def test_booking_the_same_slot_never_joins_the_lesson():
 
 def test_a_new_student_can_be_added_to_a_lesson():
     lesson = book().json()["lesson_id"]
-    response = client.post(f"/lessons/{lesson}/students", json={"new_student": {"name": "Ho Minh Tam"}})
+    response = client.post(f"/lessons/{lesson}/students", json={"new_student": "Ho Minh Tam"})
     assert (response.status_code, response.json()["student"]) == (201, "Ho Minh Tam")
 
 
@@ -310,7 +310,7 @@ def test_choices_offer_the_tutors_rooms_and_students():
     assert choices["now"] == "2026-03-06T08:00:00"
     assert [tutor["id"] for tutor in choices["tutors"]] == ["T1", "T2", "T3"]
     assert (len(choices["rooms"]), len(choices["students"])) == (6, 6)
-    assert set(choices["students"][0]) == {"id", "name", "family_phone"}
+    assert set(choices["students"][0]) == {"id", "name"}
 
 
 def test_all_34_rows_load_and_the_rule_breakers_are_marked():
@@ -342,7 +342,7 @@ def test_the_real_rules_refuse_exactly_the_rows_marked_as_exceptions():
 
 
 def test_ids_carry_on_after_the_export():
-    booked = book(new_student={"name": "Ho Minh Tam"}).json()
+    booked = book(new_student="Ho Minh Tam").json()
     assert (booked["id"], booked["lesson_id"], booked["student_id"]) == (35, 34, 7)
 
 

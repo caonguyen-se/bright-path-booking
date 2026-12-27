@@ -16,12 +16,9 @@ CREATE TABLE tutor (
 CREATE TABLE room (id text PRIMARY KEY);
 
 CREATE TABLE student (
-    id           integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    name         text NOT NULL,
-    family_phone text,  -- empty for imported students: the export does not say
-    -- Two students may share a name, but only if a phone number tells them apart.
-    -- Otherwise one person entered twice would slip past the clash check.
-    CONSTRAINT same_name_needs_a_phone UNIQUE NULLS NOT DISTINCT (name, family_phone)
+    id   integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    -- One student entered twice would slip past the clash check.
+    name text NOT NULL CONSTRAINT one_student_per_name UNIQUE
 );
 
 -- One tutor in one room for one stretch of time.

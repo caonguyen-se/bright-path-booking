@@ -13,7 +13,6 @@ export type Draft = Slot & {
   student_id: string;
   is_new_student: boolean;
   name: string;
-  family_phone: string;
   tutor_id: string;
   minutes: number;
   by: string;
@@ -23,7 +22,7 @@ export type Draft = Slot & {
 // A blank form for a new booking. The start stays empty until a slot or a time is picked.
 export function newDraft(date: string, choices: Choices): Draft {
   return {
-    student_id: "", is_new_student: false, name: "", family_phone: "",
+    student_id: "", is_new_student: false, name: "",
     tutor_id: choices.tutors[0].id, room_id: choices.rooms[0], date, time: "", minutes: 60,
     by: "family", reason: "",
   };
@@ -68,7 +67,7 @@ export function BookingForm({ draft, choices, saving, onChange, onSubmit, onClea
 
     // Who the lesson is for: a student already on the list, or a new one.
     const student = draft.is_new_student
-      ? { new_student: { name: draft.name, family_phone: draft.family_phone || null } }
+      ? { new_student: draft.name }
       : { student_id: Number(draft.student_id) };
     const name = draft.is_new_student
       ? draft.name
@@ -103,17 +102,12 @@ export function BookingForm({ draft, choices, saving, onChange, onSubmit, onClea
       {booking?.imported_exception && <p className="note">Breaks a rule: {booking.imported_exception}</p>}
 
       {!booking && <>
-        {draft.is_new_student ? <>
+        {draft.is_new_student ? (
           <TextInput label="Student's name" value={draft.name} required autoComplete="off"
             onChange={(e) => onChange({ name: e.target.value })} />
-          <TextInput label="Family phone" description="Needed if the name is already taken" type="tel"
-            value={draft.family_phone} autoComplete="off" onChange={(e) => onChange({ family_phone: e.target.value })} />
-        </> : (
+        ) : (
           <Select label="Student" placeholder="Choose a student" searchable nothingFoundMessage="No student with that name"
-            data={choices.students.map((s) => ({
-              value: String(s.id),
-              label: s.family_phone ? `${s.name} (${s.family_phone})` : s.name,
-            }))}
+            data={choices.students.map((s) => ({ value: String(s.id), label: s.name }))}
             value={draft.student_id || null} onChange={(id) => onChange({ student_id: id ?? "" })} />
         )}
         <Checkbox label="This is a new student" checked={draft.is_new_student}

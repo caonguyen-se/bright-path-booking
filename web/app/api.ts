@@ -23,7 +23,7 @@ export type Choices = {
   now: string;
   tutors: { id: string; name: string; subject: string }[];
   rooms: string[];
-  students: { id: number; name: string; family_phone: string | null }[];
+  students: { id: number; name: string }[];
 };
 
 // The server said no. `clash` is the lesson in the way, when there is one.

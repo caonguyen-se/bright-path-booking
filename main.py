@@ -16,15 +16,10 @@ app = FastAPI(title="Bright Path scheduling")
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
-class NewStudent(BaseModel):
-    name: Text
-    family_phone: Text | None = None
-
-
 class OneStudent(BaseModel):
     # Exactly one of these two.
     student_id: int | None = None
-    new_student: NewStudent | None = None
+    new_student: Text | None = None  # the name
 
     @model_validator(mode="after")
     def one_student(self):
@@ -112,7 +107,7 @@ def choices():
     with connect() as conn:
         tutors = conn.execute("SELECT id, name, subject FROM tutor ORDER BY id").fetchall()
         rooms = conn.execute("SELECT id FROM room ORDER BY id").fetchall()
-        students = conn.execute("SELECT id, name, family_phone FROM student ORDER BY name, id").fetchall()
+        students = conn.execute("SELECT id, name FROM student ORDER BY name").fetchall()
     return {"now": scheduling.NOW, "tutors": tutors,
             "rooms": [room["id"] for room in rooms], "students": students}
 
