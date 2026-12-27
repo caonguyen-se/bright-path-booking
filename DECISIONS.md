@@ -2,6 +2,8 @@
 
 **In short:** I am building clash-proof booking: book, move and cancel a lesson, with double bookings refused. Tutors hearing about changes too late is the next problem, and this does not fix it.
 
+"Today" in this tool is **Friday 6 March 2026, 08:00, Da Nang time**, not the real clock.
+
 ## 1. Reading the situation
 
 Two problems sit behind the complaints: **the schedule can be wrong**, and **people hear about changes too late**.
@@ -76,3 +78,133 @@ The strongest rival is tutor notices. Mai calls cancellations "the worst part", 
 - Mai can no longer go over 6 bookings for a tutor in a day, even when she is desperate. Bright Path will surely need an exception at some point, and the tool has no way to allow one yet.
 - The booking screen opens on today and shows every room without scrolling, but it is Mai's working screen. A view made for Bright Path, such as who is free or what needs attention, is not built.
 - Mai still has to offer freed slots to families from memory, and work out charges by hand.
+
+## 3. Design
+
+### Data model
+
+Five tables. A **lesson** is a tutor in a room at a time. A **booking** is one student's seat in that lesson.
+
+```mermaid
+erDiagram
+    tutor   ||--o{ lesson  : teaches
+    room    ||--o{ lesson  : hosts
+    lesson  ||--|{ booking : "has 1 or 2 seats"
+    student ||--o{ booking : takes
+    booking |o--o| booking : "moved from"
+
+    tutor {
+        text id PK "T1"
+        text name
+        text subject
+        text phone
+    }
+    room {
+        text id PK "R1 to R6"
+    }
+    student {
+        int id PK
+        text name
+        text family_phone "tells apart two students with one name"
+    }
+    lesson {
+        int id PK
+        text tutor_id FK
+        text room_id FK
+        tsrange during "start and end"
+        bool active "false once nobody is left in it"
+        text imported_exception "the rule it breaks, if any"
+    }
+    booking {
+        int id PK
+        int lesson_id FK
+        int student_id FK
+        int seat "1 or 2"
+        text status "booked, no_show, cancelled, moved"
+        bool active "true for booked and no_show"
+        timestamp booked_at "empty for imported rows"
+        timestamp closed_at "when it was cancelled or moved"
+        text closed_by "family, tutor or centre"
+        text close_reason
+        int moved_from FK "the booking it replaces"
+        tsrange during "copied from lesson"
+        text export_ref "L001 to L034"
+        text imported_exception
+    }
+```
+
+**How real cases look in the tables**
+
+| Case | `lesson` | `booking` |
+|---|---|---|
+| A normal lesson | 1 row | 1 row, seat 1 |
+| Two students together (L009 and L010) | 1 row | 2 rows, seats 1 and 2 |
+| A cancelled lesson | The row stays, `active` becomes false | The row stays as `cancelled`, with when, who and why |
+| A moved lesson | The old row becomes inactive, and a new row is added | The old row becomes `moved`, and a new row points to it with `moved_from` |
+| A no-show (L015) | Stays active, so the room and tutor stay taken | `no_show` |
+
+**Why it is shaped this way**
+
+- **Lesson and booking are separate** so that a room can hold one lesson at a time and still take two students. In a single table, the second student would look like a double booking.
+- **A student has an id, not just a name**, because two students can share a name and a spelling can be corrected. A second student with the same name needs a family phone number, so the same name cannot be added twice by accident.
+- **`during` is one time range, not a start and a length**, because Postgres can then refuse two overlapping ranges for the same tutor, room or student.
+- **`booking` copies the lesson's time**, because a constraint can only see its own table. A foreign key on both columns (`lesson_id`, `during`) makes it impossible for the copy to differ.
+- **A lesson is not marked as a pair.** It is one if two students are in it. Mai can add the second student later, without having planned for it when she booked the first.
+- **A cancellation frees the student's seat.** The room and tutor are freed when nobody is left in the lesson.
+
+The full definition is in `schema.sql`.
+
+### A booking cancelled or moved after the tutor was told
+
+- Nothing is overwritten or deleted. A cancelled booking stays, with who cancelled, when and why.
+- A move closes the old booking as `moved` and opens a new one that points back to it. If the new slot is refused, the old booking stands.
+- A booking made or closed after 16:00 the day before is returned with `changed_after_cutoff: true`. This is worked out from the recorded times, not stored.
+
+### Where each rule is enforced
+
+| Rule | Where | Why |
+|---|---|---|
+| No overlap for a student, tutor or room | Database, and code first | The database makes it hold even if the code has a bug. The code checks first so the refusal can name the lesson in the way. |
+| At most two students in a lesson | Database, and code first | Two numbered seats, each taken once. The code checks first to give a clear refusal. |
+| Closed on Monday, 09:00 to 21:30, 60 or 90 minutes | Database | Each is a check on a single row. |
+| At most 6 bookings per tutor per day | Code | It counts across rows, which a constraint cannot do. |
+| No changing a lesson that has started | Code | It depends on "now". |
+| A second student joins only when added to that lesson | Code | Booking the same tutor, room and time is refused. Otherwise an accidental double booking would pass as a shared lesson. |
+| Nobody joins an imported exception | Code | That lesson already breaks a rule, and the new student would break it too. |
+| Two students with the same name need a phone number to tell them apart | Database | A unique rule on name and phone. |
+
+Changes run one at a time, under a lock on the `lesson` table. Without it, two requests could both take a tutor's sixth place. One front desk will not notice the wait.
+
+**Imported exceptions.** The booking rules refuse four rows of the export (L008, L027, L032, L034), so they are loaded anyway with the reason. `seed.py` lists the four instead of working them out, so that it can send everything to a distant database at once. A test puts every row through the real rules and fails if the list is wrong. Only the row that could not be added is marked, not the one it clashed with, so the other stays protected. The overlap constraints skip those four, and only the code stops a new booking from clashing with them.
+
+### API
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /bookings` | Book a student into a new lesson |
+| `POST /lessons/{id}/students` | Add a second student to a lesson |
+| `POST /bookings/{id}/move` | Change the time, tutor or room, or join another lesson. Returns the new booking |
+| `POST /bookings/{id}/cancel` | Cancel, with who and why |
+| `GET /bookings?date=` | One day, including what was cancelled or moved away |
+| `GET /choices` | The tutors, rooms and students the booking form offers, and which day is today |
+
+A clash or a full tutor returns `409`, a time the centre does not teach `422`, and an unknown name `404`.
+
+**Rejected:** `PATCH /bookings/{id}`. A general edit would overwrite what the tutor was told, which is how the spreadsheet loses history.
+
+**Stack:** Python with FastAPI, and Postgres, because Postgres can refuse overlapping time ranges itself. The screen is Next.js.
+
+### The screen, and why Next.js rather than Expo
+
+One page: today, one column per room, sized to fit a laptop without scrolling. Mai books by clicking an empty slot, and moves or cancels by clicking a lesson. A refusal is shown in words and the lesson in the way is highlighted. The page holds no booking rules, so the server stays the only place that decides.
+
+**The trade-off: we chose Next.js for now because of the time limit. In the long term this should be cross-platform**, with one Expo (React Native) codebase for web, iPhone and Android.
+
+| | Next.js, chosen now | Expo, the long-term direction |
+|---|---|---|
+| Fits | Mai and Bright Path, on a laptop | Tutors and families, on their phones |
+| Gains | Quickest to build and demo in 2.5 hours | Phone notifications, so a late cancellation reaches a tutor before they leave home |
+| Costs | The screen has to be rebuilt for phones | More setup now, and notifications also need logins and a sending service |
+
+- **What we would rewrite:** the screen, in `web/`. **What we would keep:** the API, the rules, the database and their tests, because a phone app would call the same endpoints.
+- **How we would roll it out:** tutors first. There are 12, so Bright Path can require the app. Families can choose the app or stay on WhatsApp.
